@@ -1,0 +1,129 @@
+openapi: 3.1.0
+info:
+  title: STYDEEN PY AI API
+  version: 1.0.0
+  description: >
+    Contrat API REST, SSE et WebSocket de STYDEEN PY AI.
+    Aucune donnee simulee. Aucun prix ni nom de plan code en dur.
+servers:
+  - url: https://api.example.com
+paths:
+  /auth/email/start:
+    post:
+      summary: Envoyer un code a usage unique (6 chiffres) par e-mail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200": { description: Code envoye }
+        "429": { description: Trop de demandes }
+  /auth/email/verify:
+    post:
+      summary: Verifier le code a 6 chiffres et emettre les jetons
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, pattern: "^[0-9]{6}$" }
+      responses:
+        "200": { description: Jetons d'acces et de renouvellement }
+        "401": { description: Code incorrect ou expire }
+  /auth/refresh:
+    post:
+      summary: Renouveler le jeton d'acces avec rotation du jeton de renouvellement
+      responses:
+        "200": { description: Nouveaux jetons }
+        "401": { description: Jeton invalide }
+  /me:
+    get:
+      summary: Profil utilisateur courant
+      responses:
+        "200": { description: Profil }
+    patch:
+      summary: Mettre a jour le profil utilisateur
+      responses:
+        "200": { description: Profil mis a jour }
+  /me/settings:
+    get:
+      summary: Lire les reglages utilisateur
+      responses:
+        "200": { description: Reglages }
+    patch:
+      summary: Modifier un ou plusieurs reglages
+      responses:
+        "200": { description: Reglages mis a jour }
+  /conversations:
+    get:
+      summary: Lister les conversations (pagination par pages de 30)
+      responses:
+        "200": { description: Liste }
+    post:
+      summary: Creer une conversation
+      responses:
+        "201": { description: Conversation creee }
+  /conversations/{id}/messages:
+    post:
+      summary: Envoyer un message et recevoir le flux SSE
+      description: >
+        Evenements SSE : message_start, block_start, block_delta, block_stop,
+        tool_result, usage, message_stop, error. Reprise par en-tete Last-Event-ID.
+      responses:
+        "200":
+          description: Flux text/event-stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /projects:
+    get:
+      summary: Lister les projets
+      responses:
+        "200": { description: Liste des projets }
+    post:
+      summary: Creer un projet
+      responses:
+        "201": { description: Projet cree }
+  /memories:
+    get:
+      summary: Lister les souvenirs
+      responses:
+        "200": { description: Liste des souvenirs }
+    delete:
+      summary: Supprimer tous les souvenirs
+      responses:
+        "200": { description: Supprimes }
+  /memories/{id}:
+    patch:
+      summary: Modifier un souvenir
+      responses:
+        "200": { description: Souvenir mis a jour }
+    delete:
+      summary: Supprimer un souvenir
+      responses:
+        "200": { description: Supprime }
+  /plans:
+    get:
+      summary: Lister les offres configurees cote serveur (sans prix en dur dans l'app)
+      responses:
+        "200": { description: Liste des offres }
+  /usage:
+    get:
+      summary: Compteurs d'utilisation reels de la fenetre 5h et semaine
+      responses:
+        "200": { description: Utilisation courante }
+  /billing/verify:
+    post:
+      summary: Verifier un recu de boutique (Google Play Billing / StoreKit)
+      responses:
+        "200": { description: Abonnement mis a jour }
