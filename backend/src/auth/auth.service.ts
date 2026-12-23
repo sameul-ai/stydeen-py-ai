@@ -69,9 +69,9 @@ export class AuthService {
       throw new BadRequestException('Adresse e-mail invalide.');
     }
 
-    if (!this.transporter) {
+    if (!process.env.BREVO_API_KEY && !this.transporter) {
       throw new InternalServerErrorException(
-        'Le serveur SMTP n est pas configure. Configurez SMTP_HOST, SMTP_USER et SMTP_PASS.',
+        'Aucun service d e-mail configure (BREVO_API_KEY ou SMTP).',
       );
     }
 
@@ -105,12 +105,34 @@ export class AuthService {
       },
     });
 
-    await this.transporter.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: email,
-      subject: 'Code de connexion STYDEEN PY AI',
-      text: `Votre code de verification STYDEEN PY AI est : ${code}. Il expire dans 10 minutes.`,
-    });
+    const subject = 'Code de connexion STYDEEN PY AI';
+    const bodyText = `Votre code de verification STYDEEN PY AI est : ${code}. Il expire dans 10 minutes.`;
+    if (process.env.BREVO_API_KEY) {
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'api-key': process.env.BREVO_API_KEY,
+        },
+        body: JSON.stringify({
+          sender: { name: 'STYDEEN PY AI', email: process.env.SMTP_USER || 'Stydeepystudio@gmail.com' },
+          to: [{ email }],
+          subject,
+          textContent: bodyText,
+        }),
+      });
+      if (!resp.ok) {
+        const err = await resp.text();
+        throw new InternalServerErrorException(`Erreur Brevo (${resp.status}): ${err.slice(0, 200)}`);
+      }
+    } else if (this.transporter) {
+      await this.transporter.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to: email,
+        subject,
+        text: bodyText,
+      });
+    }
 
     return { sent: true, cooldownSeconds: 30 };
   }
