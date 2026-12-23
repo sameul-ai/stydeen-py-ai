@@ -42,7 +42,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.24.0"
+          flutter-version: "3.29.3"
           channel: stable
 
       - name: Generate Android wrapper if missing
@@ -51,6 +51,8 @@ jobs:
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org com.stydeen.pyai .
             rm -f test/widget_test.dart
+            if [ -f android/app/build.gradle ]; then sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle; fi
+            if [ -f android/app/build.gradle.kts ]; then sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle.kts; fi
           fi
 
       - name: Flutter pub get and analyze
