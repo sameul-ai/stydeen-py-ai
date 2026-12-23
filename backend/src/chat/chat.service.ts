@@ -85,14 +85,17 @@ export class ChatService {
       systemParts.push(`Memoire utilisateur : ${memories.map((m) => m.text).join(' | ')}`);
     }
 
-    const historyMessages = conversation.messages.map((m) => {
-      const blocks = Array.isArray(m.blocks) ? m.blocks : [];
-      const text = blocks
-        .filter((b: any) => b && b.type === 'text' && typeof b.text === 'string')
-        .map((b: any) => b.text)
-        .join('\n');
-      return { role: m.role === 'assistant' ? 'assistant' : 'user', content: text };
-    });
+    const historyMessages = conversation.messages
+      .map((m) => {
+        const blocks = Array.isArray(m.blocks) ? m.blocks : [];
+        const text = blocks
+          .filter((b: any) => b && b.type === 'text' && typeof b.text === 'string')
+          .map((b: any) => b.text)
+          .join('\n')
+          .trim();
+        return { role: m.role === 'assistant' ? 'assistant' : 'user', content: text };
+      })
+      .filter((m) => m.content.length > 0);
 
     historyMessages.push({ role: 'user', content });
 
@@ -135,6 +138,29 @@ export class ChatService {
       const reader = upstream.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let lastFinishReason = '';
+
+      const processLine = (rawLine: string) => {
+        const line = rawLine.replace(/\r$/, '').trim();
+        if (!line.startsWith('data:')) return;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') return;
+        try {
+          const parsed = JSON.parse(payload);
+          const choice = parsed?.choices?.[0];
+          if (choice?.finish_reason) lastFinishReason = String(choice.finish_reason);
+          const delta = choice?.delta?.content ?? choice?.message?.content;
+          if (typeof delta === 'string' && delta.length > 0) {
+            fullText += delta;
+            this.writeSse(res, `${assistantMsgId}-${seq++}`, 'block_delta', {
+              index: 0,
+              text: delta,
+            });
+          }
+        } catch {
+          // Ignorer les fragments incomplets
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
@@ -142,26 +168,19 @@ export class ChatService {
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() ?? '';
+        for (const rawLine of lines) processLine(rawLine);
+      }
+      if (buffer.trim().length > 0) processLine(buffer);
 
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const payload = line.slice(5).trim();
-          if (payload === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(payload);
-            const delta = parsed?.choices?.[0]?.delta?.content;
-            if (typeof delta === 'string' && delta.length > 0) {
-              fullText += delta;
-              this.writeSse(res, `${assistantMsgId}-${seq++}`, 'block_delta', {
-                index: 0,
-                text: delta,
-              });
-            }
-          } catch {
-            // Ignorer les fragments incomplets
-          }
-        }
+      if (fullText.trim().length === 0) {
+        const fallback = lastFinishReason
+          ? `Aucune reponse texte recue (raison : ${lastFinishReason}). Reessayez.`
+          : 'Aucune reponse texte recue du modele. Reessayez.';
+        fullText = fallback;
+        this.writeSse(res, `${assistantMsgId}-${seq++}`, 'block_delta', {
+          index: 0,
+          text: fallback,
+        });
       }
 
       this.writeSse(res, `${assistantMsgId}-${seq++}`, 'block_stop', { index: 0 });
